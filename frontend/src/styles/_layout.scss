@@ -86,20 +86,23 @@
   flex-direction: column;
 }
 .stale-jobs-notif {
-  background-color: #e80000;
-  color: white;
-  border-radius: 50%;
+  background-color: #ff5454ab;
   font-weight: 500;
   display: flex;
   width: 16px;
+  border-radius: 5px;
   height: 16px;
   justify-content: center;
   align-items: center;
   position: absolute;
-  right: 4px;
-  top: 0px;
-  font-size: 11px;
+  right: 5px;
+  top: -5px;
+  font-size: 10px;
   user-select: none;
+  color: #333333;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px;
 }
 .logout-holder {
   margin-top: auto;

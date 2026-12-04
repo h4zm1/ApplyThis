@@ -19,20 +19,21 @@
   }
 }
 .clean-stale-btn {
-  display: flex;
   background-color: transparent;
-  border: solid thin #bdbfcc;
-  border-radius: 6px;
-  padding-inline: 0.5rem;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 13px;
-  margin-left: 1.1rem;
-  height: 29px;
-  align-self: center;
-  font-weight: 500;
+  &:hover {
+    background-color: #ffebeb !important;
+    border: solid thin #f0c5c5;
+  }
 }
-
+.search-field {
+  margin-left: 1.1rem;
+  justify-content: center;
+  input {
+    width: 14rem !important;
+    height: 17px !important;
+    text-align: center;
+  }
+}
 .job-body {
   height: 8rem;
   border: solid;

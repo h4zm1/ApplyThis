@@ -72,15 +72,25 @@ const Jobs = () => {
   const isLoading = jobsQ.isPending || resumesQ.isPending; // if any of those two is true isLoading is true
   const loadFailed = jobsQ.isError || resumesQ.isError;
 
+  const [keyword, setKeyword] = useState("");
+
   // using ?? [] cause while fetching jobsQ.data will be null, and when it's null jobsQ will default to empty array
   // useMemo will cache filter result and re run only when the dependency array content change
-  const jobs = useMemo(
-    () =>
+  const jobs = useMemo(() => {
+    const base =
       statusFilter === "ALL"
         ? (jobsQ.data ?? [])
-        : (jobsQ.data ?? []).filter((j) => j.status === statusFilter),
-    [jobsQ.data, statusFilter],
-  );
+        : (jobsQ.data ?? []).filter((j) => j.status === statusFilter);
+    const q = keyword.trim().toLowerCase();
+    if (!q) return base;
+    // wide search for position, company name and notes
+    return base.filter(
+      (j) =>
+        j.position.toLowerCase().includes(q) ||
+        j.company.toLowerCase().includes(q) ||
+        (j.notes ?? "").toLowerCase().includes(q),
+    );
+  }, [jobsQ.data, statusFilter, keyword]);
 
   // passing a functiong give us access to cached data and change with better consitancy
   function patchJobs(updateFunction: (oldJobs: Job[]) => Job[]) {
@@ -319,13 +329,20 @@ const Jobs = () => {
           <div>+</div> Add Job
         </button>
         <button
-          className="clean-stale-btn"
+          className="new-btn clean-stale-btn"
           onClick={clearAllStale}
           disabled={staleCount === 0 ? true : false}
         >
           <BrushCleaning size={18}></BrushCleaning>
           {isClearing ? "Clearing..." : " Clear stale jobs"}
         </button>
+        <div className="pw-input-fields search-field">
+          <input
+            placeholder="search.."
+            onChange={(e) => setKeyword(e.target.value)}
+          />
+        </div>
+
         <R_ToggleGroup
           value={statusFilter}
           onChange={setStatusFilter}
