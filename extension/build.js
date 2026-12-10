@@ -60,8 +60,8 @@ function copyDir(src, dest) {
       // read file content
       let content = fs.readFileSync(srcPath, "utf8");
 
-      // only do placeholder replacement in JS files
-      if (entry.name.endsWith(".js")) {
+      // only do placeholder replacement in JS and JSON files
+      if (entry.name.endsWith(".js") || entry.name.endsWith(".json")) {
         Object.entries(replacements).forEach(([placeholder, value]) => {
           // replaceAll to catch all occurrences in same file
           content = content.replaceAll(placeholder, value);
