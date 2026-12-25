@@ -61,6 +61,14 @@ jobs:
     needs: test-backend
     runs-on: ubuntu-latest
 
+    env:
+      # ID and secret needed for cloudflared to login wtth acess service token
+      TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -84,46 +92,67 @@ jobs:
         working-directory: backend
         run: npm run build
 
+      - name: set up SSH through cloudflare tunnel
+        run: |
+          curl -fsSL -o cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i cloudflared.deb
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          # "deploy-target" nickname the next steps use
+          cat > ~/.ssh/config <<EOF
+          Host deploy-target
+            HostName $DEPLOY_HOST
+            User tryhonesty
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 30
+            ProxyCommand cloudflared access ssh --hostname %h --id $TUNNEL_SERVICE_TOKEN_ID --secret $TUNNEL_SERVICE_TOKEN_SECRET
+
+          EOF
+
+      - name: Test the connection
+        run: ssh deploy-target 'whoami && which node npm'
+
       # copy dist and package files
-      - name: Copy backend build to EC2
-        uses: appleboy/scp-action@master
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ubuntu
-          key: ${{ secrets.EC2_KEY }}
-          source: "backend/dist/,backend/package.json,backend/package-lock.json,backend/prisma/"
-          target: "/home/ubuntu/apps/applythis-backend"
-          rm: true
-          strip_components: 1
+      - name: Copy backend build to server
+        run: |
+          APP=/home/tryhonesty/apps/applythis-backend
+          # --delete removes old files from dist and prisma, node_modules is left alone
+          # --delete will remove old files from dist and prisma but node_modules will be left alone, which make installing deps faster (than deleting everything)
+          rsync -az --delete backend/dist/ deploy-target:$APP/dist/
+          rsync -az --delete backend/prisma/ deploy-target:$APP/prisma/
+          rsync -az backend/package.json backend/package-lock.json deploy-target:$APP/
 
       - name: Install production deps & restart
-        uses: appleboy/ssh-action@master
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ubuntu
-          key: ${{ secrets.EC2_KEY }}
-          script: |
-            # ssh don't auto load .bashrc apprently
-            export NVM_DIR="$HOME/.nvm"
-            [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
-            cd /home/ubuntu/apps/applythis-backend
-
+        run: |
+          ssh deploy-target '
+            set -e
+            cd /home/tryhonesty/apps/applythis-backend
             # Install only production dependencies
             npm ci --omit=dev
-
             # need to generate prisma client on server too
             npx prisma generate
-
-            # Restart Express service
             sudo systemctl restart applythis
-
             sleep 5
-            sudo systemctl status applythis --no-pager
+            systemctl is-active applythis
+          '
 
   # deploy React frontend
   deploy-frontend:
     needs: test-backend
     runs-on: ubuntu-latest
+    env:
+      TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
 
     steps:
       - name: Checkout code
@@ -144,14 +173,28 @@ jobs:
           VITE_API_URL: ${{ secrets.VITE_API_URL }}
         run: npm run build
 
-      # copy dist to nginx static files folder
-      - name: Copy frontend build to EC2
-        uses: appleboy/scp-action@master
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ubuntu
-          key: ${{ secrets.EC2_KEY }}
-          source: "frontend/dist/"
-          target: "/var/www/applythis"
-          rm: true
-          strip_components: 2
+      - name: set up SSH through cloudflare tunnel
+        run: |
+          curl -fsSL -o cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i cloudflared.deb
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          cat > ~/.ssh/config <<EOF
+          Host deploy-target
+            HostName $DEPLOY_HOST
+            User tryhonesty
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 30
+            ProxyCommand cloudflared access ssh --hostname %h --id $TUNNEL_SERVICE_TOKEN_ID --secret $TUNNEL_SERVICE_TOKEN_SECRET
+          EOF
+
+      # replace everything in web fodler with the new build
+      - name: Copy frontend build to server
+        run: rsync -az --delete frontend/dist/ deploy-target:/var/www/applythis/
